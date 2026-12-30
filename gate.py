@@ -1,12 +1,18 @@
 #!/usr/bin/env python3
 """Decide whether a freshly built image may be published.
 
-usage: gate.py NEW.json BASE.json     (Trivy JSON reports, CRITICAL+HIGH only)
+usage: gate.py NEW.json BASE.json [PUBLISHED.json]     (Trivy JSON reports, CRITICAL+HIGH only)
+
+NEW is the candidate, BASE the upstream image it is built on, PUBLISHED the image
+already on ghcr.io (leave it out when nothing has been published yet).
 
 Exit codes:
-  0  publish   (no more Criticals or Highs than the upstream base, and strictly fewer of one)
-  3  hold      (nothing improved; keep what is already published)
-  4  refuse    (the patched image is WORSE than upstream; fail the run loudly)
+  0  publish   (the candidate is better than what is already published, or, when nothing
+                is published yet, better than upstream)
+  3  hold      (no improvement: keep what is already published)
+  4  refuse    (the candidate is WORSE than upstream: fail the run loudly)
+
+"Better" means fewer Criticals, or the same Criticals and fewer Highs.
 """
 import json, sys
 
@@ -20,20 +26,28 @@ def count(path):
                 seen.add((v.get("VulnerabilityID"), v.get("PkgName"), v.get("InstalledVersion"), sev))
     return (sum(1 for s in seen if s[3] == "CRITICAL"), sum(1 for s in seen if s[3] == "HIGH"))
 
+def better(a, b):
+    """True when a is strictly better than b (Criticals first, then Highs)."""
+    return a[0] < b[0] or (a[0] == b[0] and a[1] < b[1])
+
 def main(argv):
-    if len(argv) != 3:
-        print("usage: gate.py NEW.json BASE.json"); return 4
+    if len(argv) not in (3, 4):
+        print("usage: gate.py NEW.json BASE.json [PUBLISHED.json]"); return 4
     try:
-        nc, nh = count(argv[1]); bc, bh = count(argv[2])
+        new = count(argv[1]); base = count(argv[2])
+        pub = count(argv[3]) if len(argv) == 4 else None
     except Exception as e:
         print("gate: cannot read reports: %s" % e); return 4
-    print("upstream base : %d critical, %d high" % (bc, bh))
-    print("patched image : %d critical, %d high" % (nc, nh))
-    if nc > bc or nh > bh:
-        print("RESULT: REFUSE - patched image is worse than upstream"); return 4
-    if (nc, nh) == (bc, bh):
-        print("RESULT: HOLD - no improvement over upstream, nothing published"); return 3
-    print("RESULT: PUBLISH - fewer findings than upstream"); return 0
+    print("upstream base   : %d critical, %d high" % base)
+    if pub is not None:
+        print("published image : %d critical, %d high" % pub)
+    print("new candidate   : %d critical, %d high" % new)
+    if new[0] > base[0] or new[1] > base[1]:
+        print("RESULT: REFUSE - the candidate is worse than upstream"); return 4
+    ref, label = (pub, "the published image") if pub is not None else (base, "upstream")
+    if better(new, ref):
+        print("RESULT: PUBLISH - fewer findings than %s" % label); return 0
+    print("RESULT: HOLD - no improvement over %s, nothing published" % label); return 3
 
 if __name__ == "__main__":
     sys.exit(main(sys.argv))
