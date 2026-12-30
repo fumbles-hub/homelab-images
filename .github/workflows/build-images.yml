@@ -68,6 +68,18 @@ jobs:
           echo "upstream image runs as: $orig_user"
           docker build --pull --build-arg "ORIG_USER=$orig_user" -t candidate "$NAME/"
           echo "candidate image runs as: $(docker inspect --format '{{.Config.User}}' candidate)"
+          echo "ORIG_USER=$orig_user" >> "$GITHUB_ENV"
+
+      - name: User check
+        run: |
+          cand_user=$(docker inspect --format '{{.Config.User}}' candidate)
+          if [ -z "$cand_user" ]; then cand_user=root; fi
+          if [ "$cand_user" != "$ORIG_USER" ]; then
+            echo "FAIL: the patched image runs as '$cand_user' but upstream runs as '$ORIG_USER'"
+            echo "FAIL: $NAME runs as '$cand_user', upstream runs as '$ORIG_USER', nothing published" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          echo "user check ok: $cand_user"
 
       - name: Smoke test
         run: |
