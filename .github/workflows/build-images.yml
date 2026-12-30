@@ -61,7 +61,13 @@ jobs:
       - name: Build patched image
         run: |
           docker pull "$BASE"
-          docker build --pull -t candidate "$NAME/"
+          # the user the upstream image runs as; the Dockerfile switches to root for the
+          # upgrade and goes back to this user afterwards (empty means root)
+          orig_user=$(docker inspect --format '{{.Config.User}}' "$BASE")
+          if [ -z "$orig_user" ]; then orig_user=root; fi
+          echo "upstream image runs as: $orig_user"
+          docker build --pull --build-arg "ORIG_USER=$orig_user" -t candidate "$NAME/"
+          echo "candidate image runs as: $(docker inspect --format '{{.Config.User}}' candidate)"
 
       - name: Smoke test
         run: |
