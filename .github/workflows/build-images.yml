@@ -81,12 +81,22 @@ jobs:
           }
           scan base "$BASE"
           scan new candidate
+          # the image that is already published (none on the very first run)
+          if docker pull "$IMAGE:latest"; then
+            scan published "$IMAGE:latest"
+          else
+            echo "nothing published yet for $NAME"
+          fi
 
       - name: Gate
         id: gate
         run: |
           set +e
-          python3 gate.py new.json base.json | tee gate.txt
+          if [ -f published.json ]; then
+            python3 gate.py new.json base.json published.json | tee gate.txt
+          else
+            python3 gate.py new.json base.json | tee gate.txt
+          fi
           rc=${PIPESTATUS[0]}
           set -e
           echo "rc=$rc" >> "$GITHUB_OUTPUT"
